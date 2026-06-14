@@ -42,7 +42,7 @@ def _run_qa_gate():
         result = execute_command(test_cmd)
         if result.returncode != 0:
             console.print(f"[red]✖ QA FAILED:[/red]\n{result.stdout}\n{result.stderr}")
-            return False, result.stdout
+            return False, f"{result.stdout}\n{result.stderr}"
         console.print(f"[green]✔ QA Passed[/green]")
         return True, result.stdout
     else:
