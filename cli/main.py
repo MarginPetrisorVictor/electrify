@@ -6,6 +6,7 @@ from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.text import Text
+from prompt_toolkit import prompt  # Added robust multi-line input engine
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -75,11 +76,16 @@ def start():
     # REPL Loop
     while True:
         try:
-            user_input = typer.prompt("\n(electrify) You", type=str)
+            # Replaced typer.prompt with prompt_toolkit to fix multi-line pasting and buffer issues
+            typer.secho("\n(electrify) You [dim](Press Alt+Enter to submit)[/dim]", fg=typer.colors.BRIGHT_BLUE, bold=True)
+            user_input = prompt("❯ ", multiline=True).strip()
             
             if user_input.lower() in ['exit', '/quit']:
                 typer.secho("Goodbye! ⚡", fg=typer.colors.BRIGHT_BLUE)
                 break
+            
+            if not user_input:
+                continue
             
             # 1. Fetch recent history (last 10 turns)
             session_data = memory.get_session(session_id)
@@ -106,6 +112,9 @@ def start():
         except typer.Abort:
             typer.secho("\nGoodbye! ⚡", fg=typer.colors.BRIGHT_BLUE)
             break
+        except KeyboardInterrupt:
+            typer.secho("\nOperation canceled by user.", fg=typer.colors.YELLOW)
+            continue
 
 if __name__ == "__main__":
     app()

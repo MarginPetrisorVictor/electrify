@@ -11,3 +11,4 @@ rich
 google-api-core
 GitPython
 requests
+prompt_toolkit
