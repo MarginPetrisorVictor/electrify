@@ -138,10 +138,14 @@ def create_merge_request(title: str, description: str, base_branch: str = "main"
         response = requests.post(api_url, json=data, headers=headers)
         
         if response.status_code == 201:
-            pr_url = response.json().get("html_url")
+            pr_data = response.json()
+            pr_url = pr_data.get("html_url")
             return f"🚀 Pull Request created successfully!\n👉 {pr_url}"
         else:
-            return f"Failed to create PR: {response.status_code} - {response.text}"
+            error_data = response.json()
+            message = error_data.get("message", "Unknown error")
+            errors = error_data.get("errors", [])
+            return f"Failed to create PR (Status {response.status_code}): {message}. Details: {errors}"
 
     except Exception as e:
         return f"Error creating Pull Request: {str(e)}"
