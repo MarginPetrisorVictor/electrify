@@ -53,7 +53,18 @@ def _self_heal_code(errors: str, context: str):
     console.print(f"[yellow]── qa › attempting self-healing...[/yellow]")
     
     # We call the coding_graph again to fix the errors
-    initial_state = {"messages": [HumanMessage(content=f"Fix the following test errors:\n{errors}\n\nContext:\n{context}")]}
+    # We should ensure the agent understands it is in a healing context
+    prompt = f"""
+    The previous code changes caused the following test errors:
+    
+    {errors}
+    
+    Original context:
+    {context}
+    
+    Please analyze the codebase, identify the cause of the failure, and fix it.
+    """
+    initial_state = {"messages": [HumanMessage(content=prompt)]}
     
     for event in coding_graph.stream(initial_state, stream_mode="values"):
         if "messages" in event:
@@ -114,6 +125,7 @@ def _ship_git_changes(goal: str, prefix: str, detailed_summary: str) -> dict:
     """Handles Phase 3: Committing and outputting a clean MR section."""
     
     # Run QA before commit
+    # Important: Ensure files are staged for QA to see them, or rely on them being saved
     qa_passed, qa_logs = _run_qa_gate()
     if not qa_passed:
         if _self_heal_code(qa_logs, goal):
