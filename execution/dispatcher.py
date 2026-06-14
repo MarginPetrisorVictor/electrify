@@ -18,6 +18,7 @@ from tools.git_tools import (
     commit_all_changes, 
     create_merge_request
 )
+from tools.file_tools import execute_command
 
 # Force a clean layout without unnecessary padding, default highlighting, or loud box borders
 console = Console(highlight=False)
@@ -29,6 +30,39 @@ class SubTasks(BaseModel):
 # ==================================================================
 # REUSABLE GIT LIFECYCLE & UI HELPERS
 # ==================================================================
+
+def _run_qa_gate():
+    """Runs a minimal test suite to verify the integrity of the changes."""
+    console.print(f"[dim]── qa › running automated pre-commit gate[/dim]")
+    
+    # Simple check for test directory or files
+    test_cmd = "pytest"
+    if os.path.exists("tests"):
+        result = execute_command(test_cmd)
+        if result.returncode != 0:
+            console.print(f"[red]✖ QA FAILED:[/red]\n{result.stdout}\n{result.stderr}")
+            return False, result.stdout
+        console.print(f"[green]✔ QA Passed[/green]")
+        return True, result.stdout
+    else:
+        console.print("[dim]── qa › no test suite found, skipping[/dim]")
+        return True, "No tests"
+
+def _self_heal_code(errors: str, context: str):
+    """Attempts to fix code based on test errors."""
+    console.print(f"[yellow]── qa › attempting self-healing...[/yellow]")
+    
+    # We call the coding_graph again to fix the errors
+    initial_state = {"messages": [HumanMessage(content=f"Fix the following test errors:\n{errors}\n\nContext:\n{context}")]}
+    
+    for event in coding_graph.stream(initial_state, stream_mode="values"):
+        if "messages" in event:
+            last_msg = event["messages"][-1]
+            if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
+                console.print(f"  [dim]⚡ tool ›[/dim] [white]{last_msg.tool_calls[0]['name']}[/white]")
+    
+    console.print(f"[dim]── qa › self-healing completed.[/dim]")
+    return True
 
 def _prepare_git_environment(prefix: str) -> str:
     """Handles Phase 1: Minimalist branch creation and context building."""
@@ -78,6 +112,18 @@ def _display_workspace_diff():
 
 def _ship_git_changes(goal: str, prefix: str, detailed_summary: str) -> dict:
     """Handles Phase 3: Committing and outputting a clean MR section."""
+    
+    # Run QA before commit
+    qa_passed, qa_logs = _run_qa_gate()
+    if not qa_passed:
+        if _self_heal_code(qa_logs, goal):
+            # Try again if self-healing ran
+            qa_passed, qa_logs = _run_qa_gate()
+            if not qa_passed:
+                raise Exception("QA Failed and could not self-heal. Blocking commit.")
+        else:
+            raise Exception("QA Failed. Blocking commit.")
+
     console.print(f"\n[dim]── git › packaging changes[/dim]")
     
     commit_msg = f"{prefix}: autonomous implementation of '{goal}'"
