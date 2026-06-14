@@ -96,7 +96,7 @@ def start():
 
     while True:
         try:
-            typer.secho("\n(electrify) You [dim](Press Alt+Enter to submit)[/dim]", fg=typer.colors.BRIGHT_BLUE, bold=True)
+            console.print("\n[bold bright_blue](electrify) You[/bold bright_blue] [dim](Press Alt+Enter to submit)[/dim]")
             user_input = prompt("❯ ", multiline=True).strip()
             
             if user_input.lower() in ['exit', '/quit']:
