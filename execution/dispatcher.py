@@ -6,7 +6,7 @@ from rich.console import Console
 from rich.markdown import Markdown
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Dict, Any, Optional
 
 from core.orchestrator import OrchestratorDecision
 from workflows.coding import coding_graph
@@ -27,6 +27,23 @@ console = Console(highlight=False)
 class SubTasks(BaseModel):
     tasks: List[str] = Field(description="A sequential pipeline list of 2 to 4 independent target execution actions.")
 
+
+# ==================================================================
+# METRICS & TELEMETRY HELPERS
+# ==================================================================
+
+def extract_llm_metrics(response_metadata: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Extracts token usage and model information from LangChain-style 
+    response_metadata objects.
+    """
+    token_usage = response_metadata.get("token_usage", {})
+    return {
+        "prompt_tokens": token_usage.get("prompt_tokens", 0),
+        "completion_tokens": token_usage.get("completion_tokens", 0),
+        "total_tokens": token_usage.get("total_tokens", 0),
+        "model_name": response_metadata.get("model_name", "unknown")
+    }
 
 # ==================================================================
 # REUSABLE GIT LIFECYCLE & UI HELPERS
@@ -216,6 +233,9 @@ class Dispatcher:
 
     @staticmethod
     def run(decision: OrchestratorDecision) -> dict:
+        start_time = time.time()
+        total_tokens = {"prompt": 0, "completion": 0, "total": 0}
+        
         action = decision.action
         goal = decision.parameters.get("goal", "")
 
@@ -245,6 +265,13 @@ class Dispatcher:
             for event in coding_graph.stream(initial_state, stream_mode="values"):
                 if "messages" in event:
                     last_msg = event["messages"][-1]
+                    # Attempt to extract usage if present
+                    if hasattr(last_msg, "response_metadata") and last_msg.response_metadata:
+                        metrics = extract_llm_metrics(last_msg.response_metadata)
+                        total_tokens["prompt"] += metrics["prompt_tokens"]
+                        total_tokens["completion"] += metrics["completion_tokens"]
+                        total_tokens["total"] += metrics["total_tokens"]
+
                     if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
                         for tool_call in last_msg.tool_calls:
                             console.print(f"  [dim]⚡ tool ›[/dim] [white]{tool_call['name']}[/white]")
@@ -265,7 +292,15 @@ class Dispatcher:
                 detailed_summary=f"Atomic changes applied directly:\n{final_ai_reply[:300]}..."
             )
             
-            return {"single_code_result": final_ai_reply, **git_results}
+            duration = time.time() - start_time
+            return {
+                "single_code_result": final_ai_reply, 
+                **git_results,
+                "telemetry": {
+                    "total_duration_seconds": round(duration, 2),
+                    "token_usage": total_tokens
+                }
+            }
 
         elif action == "parallel_coding":
             console.print(f"\n[bold white]› Electrify Pipeline Module[/bold white] [dim]• feature track[/dim]")
@@ -300,6 +335,13 @@ class Dispatcher:
                 for event in coding_graph.stream(initial_state, stream_mode="values"):
                     if "messages" in event:
                         last_msg = event["messages"][-1]
+                        # Extract usage
+                        if hasattr(last_msg, "response_metadata") and last_msg.response_metadata:
+                            metrics = extract_llm_metrics(last_msg.response_metadata)
+                            total_tokens["prompt"] += metrics["prompt_tokens"]
+                            total_tokens["completion"] += metrics["completion_tokens"]
+                            total_tokens["total"] += metrics["total_tokens"]
+
                         if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
                             for tool_call in last_msg.tool_calls:
                                 console.print(f"  [dim]⚡ tool ›[/dim] [white]{tool_call['name']}[/white]")
@@ -315,7 +357,15 @@ class Dispatcher:
             summary_list = "\n".join([f"- {t}" for t in plan.tasks])
             git_results = _ship_git_changes(goal=goal, prefix="feat", detailed_summary=summary_list)
             
-            return {**artifacts, **git_results}
+            duration = time.time() - start_time
+            return {
+                **artifacts, 
+                **git_results,
+                "telemetry": {
+                    "total_duration_seconds": round(duration, 2),
+                    "token_usage": total_tokens
+                }
+            }
 
         else:
             console.print(f"[bold red]✖ routing sequence mismatch: {action}[/bold red]")

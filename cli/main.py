@@ -6,7 +6,8 @@ from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.text import Text
-from prompt_toolkit import prompt  # Added robust multi-line input engine
+from rich.table import Table
+from prompt_toolkit import prompt
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -21,11 +22,32 @@ app = typer.Typer(help="Electrify AI Workflow Orchestrator")
 memory = MemoryManager()
 console = Console()
 
+def display_summary_card(telemetry=None):
+    """Displays a Claude-style resource summary card."""
+    table = Table(box=None, expand=True)
+    table.add_column("Metric", style="dim")
+    table.add_column("Value", justify="right")
+    
+    # Defaults or telemetry values
+    tokens = telemetry.get('tokens', 0) if telemetry else 0
+    latency = telemetry.get('latency', 0.0) if telemetry else 0.0
+    model = telemetry.get('model', 'claude-3-5-sonnet') if telemetry else 'claude-3-5-sonnet'
+    
+    table.add_row("Model", model)
+    table.add_row("Tokens Consumed", f"{tokens:,}")
+    table.add_row("Latency", f"{latency:.2f}s")
+    
+    console.print(Panel(
+        table,
+        title="[bold yellow]⚡ Execution Summary",
+        border_style="yellow",
+        padding=(0, 1)
+    ))
+
 def display_welcome():
     logo = Text("⚡", style="bold yellow")
     title = Text(" ELECTRIFY AI ", style="bold bright_blue")
     
-    # Credentials section
     creds_text = Text()
     creds_text.append("Credentials: ", style="bold")
     creds_text.append(f"{os.getenv('USER', 'Guest')}", style="italic green")
@@ -51,7 +73,6 @@ def start():
     
     session_id = None
     
-    # Prompt the user to resume a session or start a new one
     if sessions:
         typer.secho("\n📋 Existing Sessions:", fg=typer.colors.CYAN)
         for idx, s in enumerate(sessions):
@@ -73,10 +94,8 @@ def start():
 
     orchestrator = OrchestratorAgent()
 
-    # REPL Loop
     while True:
         try:
-            # Replaced typer.prompt with prompt_toolkit to fix multi-line pasting and buffer issues
             typer.secho("\n(electrify) You [dim](Press Alt+Enter to submit)[/dim]", fg=typer.colors.BRIGHT_BLUE, bold=True)
             user_input = prompt("❯ ", multiline=True).strip()
             
@@ -87,26 +106,22 @@ def start():
             if not user_input:
                 continue
             
-            # 1. Fetch recent history (last 10 turns)
             session_data = memory.get_session(session_id)
             history = session_data.get("history", [])[-10:] if session_data else []
-            
-            # 2. Save user query to memory
             memory.save_to_session(session_id, role="user", content=user_input)
             
-            # 3. Call Orchestrator
             decision = orchestrator.decide(user_input, history)
             
-            # 4. Print the conversation reply
             typer.secho("\n[Electrify]", fg=typer.colors.BRIGHT_BLUE, bold=True)
             console.print(Markdown(decision.message))
             
             artifacts = {}
-            # 5. Run dispatcher if a workflow was requested
             if decision.action != "chat":
                 artifacts = Dispatcher.run(decision)
+                if "telemetry" in artifacts:
+                    memory.save_to_session(session_id, role="system", content=f"Telemetry: {artifacts['telemetry']}")
+                    display_summary_card(artifacts['telemetry'])
             
-            # 6. Save assistant response and artifacts to memory
             memory.save_to_session(session_id, role="assistant", content=decision.message, workflow_results=artifacts)
             
         except typer.Abort:
