@@ -10,3 +10,4 @@ pymongo
 rich
 google-api-core
 GitPython
+requests

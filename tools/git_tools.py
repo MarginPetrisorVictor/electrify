@@ -1,5 +1,6 @@
 import os
 import ast
+import requests
 from git import Repo, GitCommandError
 from langchain_core.tools import tool
 
@@ -95,27 +96,52 @@ def commit_all_changes(message: str) -> str:
         return f"Commit processing failure: {str(e)}"
 
 @tool
-def create_merge_request(title: str, description: str) -> str:
+def create_merge_request(title: str, description: str, base_branch: str = "main") -> str:
     """
-    Pushes the active automated feature branch up to the remote origin server 
-    and instantiates an isolated web link to quickly launch/review the Merge Request.
+    Pushes the active branch to origin and creates a GitHub Pull Request using the REST API.
+    Requires GITHUB_TOKEN environment variable.
     """
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        return "Error: GITHUB_TOKEN environment variable is not set."
+
     try:
         repo = get_repo()
         active_branch = repo.active_branch.name
-        
-        # Guardrail check against deploying directly over master/main production trunks
-        if active_branch in ["main", "master", "develop"]:
-            return f"Operation Refused: Cannot open a Merge Request targeting base origin branch '{active_branch}' directly."
         
         # Push branch up to origin remote server
         origin = repo.remote(name="origin")
         origin.push(active_branch)
         
-        # Generate the dynamic GitLab / GitHub interface hyperlink string based on upstream remote layout
-        remote_url = origin.url.replace(".git", "")
-        mr_link = f"{remote_url}/-/merge_requests/new?merge_request%5Bsource_branch%5D={active_branch}"
+        # Parse owner and repo from remote URL
+        remote_url = origin.url
+        # Support both ssh and https formats
+        if remote_url.startswith("git@"):
+            parts = remote_url.split(":")[1].replace(".git", "").split("/")
+        else:
+            parts = remote_url.replace("https://github.com/", "").replace(".git", "").split("/")
         
-        return f"🚀 Code base pushed upstream successfully!\n👉 Review and finalize your Merge Request here: {mr_link}"
+        owner, repo_name = parts[0], parts[1]
+        
+        api_url = f"https://api.github.com/repos/{owner}/{repo_name}/pulls"
+        headers = {
+            "Authorization": f"token {token}",
+            "Accept": "application/vnd.github.v3+json"
+        }
+        data = {
+            "title": title,
+            "head": active_branch,
+            "base": base_branch,
+            "body": description
+        }
+        
+        response = requests.post(api_url, json=data, headers=headers)
+        
+        if response.status_code == 201:
+            pr_url = response.json().get("html_url")
+            return f"🚀 Pull Request created successfully!\n👉 {pr_url}"
+        else:
+            return f"Failed to create PR: {response.status_code} - {response.text}"
+
     except Exception as e:
-        return f"Upstream remote transport layer synchronization crashed: {str(e)}"
+        return f"Error creating Pull Request: {str(e)}"
