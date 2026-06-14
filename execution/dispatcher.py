@@ -1,6 +1,7 @@
 import sys
 import os
 import time
+import requests
 from rich.console import Console
 from rich.markdown import Markdown
 from langchain_core.messages import HumanMessage
@@ -125,7 +126,6 @@ def _ship_git_changes(goal: str, prefix: str, detailed_summary: str) -> dict:
     """Handles Phase 3: Committing and outputting a clean MR section."""
     
     # Run QA before commit
-    # Important: Ensure files are staged for QA to see them, or rely on them being saved
     qa_passed, qa_logs = _run_qa_gate()
     if not qa_passed:
         if _self_heal_code(qa_logs, goal):
@@ -144,20 +144,47 @@ def _ship_git_changes(goal: str, prefix: str, detailed_summary: str) -> dict:
     console.print(f"[green]✔[/green] changes committed to tracking branch")
     console.print(f"[dim]📈 pushing upstream to remote origin...[/dim]")
     
-    mr_title = f"AI {prefix.capitalize()} Implementation: {goal}"
-    mr_result = create_merge_request.invoke({
-        "title": mr_title,
-        "description": f"Automated merge request compiled by Electrify CLI.\n\n### Execution Summary:\n{detailed_summary}"
-    })
+    # Manual call to PR logic to handle logic requirements in dispatcher
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        raise Exception("GITHUB_TOKEN environment variable is not set.")
+
+    repo = get_repo()
+    active_branch = repo.active_branch.name
+    origin = repo.remote(name="origin")
+    origin.push(active_branch)
     
-    # Format the MR result cleanly without loud boxes
-    console.print("\n[bold white]🚀 Merge Request Created Successfully[/bold white]")
-    if "http" in mr_result:
-        # Extract link cleanly if present, otherwise print the full tool result
-        link = mr_result.split("here: ")[-1] if "here: " in mr_result else mr_result
-        console.print(f"  [dim]Review URL:[/dim] [cyan underline]{link.strip()}[/cyan underline]\n")
+    # Parse owner and repo from remote URL
+    remote_url = origin.url
+    if remote_url.startswith("git@"):
+        parts = remote_url.split(":")[1].replace(".git", "").split("/")
     else:
-        console.print(f"  {mr_result}\n")
+        parts = remote_url.replace("https://github.com/", "").replace(".git", "").split("/")
+    
+    owner, repo_name = parts[0], parts[1]
+    
+    api_url = f"https://api.github.com/repos/{owner}/{repo_name}/pulls"
+    headers = {
+        "Authorization": f"token {token}",
+        "Accept": "application/vnd.github.v3+json"
+    }
+    data = {
+        "title": f"AI {prefix.capitalize()} Implementation: {goal}",
+        "head": active_branch,
+        "base": "main",
+        "body": f"Automated merge request compiled by Electrify CLI.\n\n### Execution Summary:\n{detailed_summary}"
+    }
+    
+    response = requests.post(api_url, json=data, headers=headers)
+    
+    if response.status_code == 201:
+        mr_result = response.json().get("html_url")
+        console.print("\n[bold white]🚀 Merge Request Created Successfully[/bold white]")
+        console.print(f"  [dim]Review URL:[/dim] [cyan underline]{mr_result}[/cyan underline]\n")
+    else:
+        error_msg = f"Failed to create PR: {response.json().get('message')}"
+        console.print(f"[red]{error_msg}[/red]")
+        mr_result = error_msg
         
     return {"merge_request_deployment": mr_result}
 
