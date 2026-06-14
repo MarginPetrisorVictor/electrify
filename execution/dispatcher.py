@@ -12,7 +12,8 @@ from workflows.coding import coding_graph
 from core.llm import model_selector
 from tools.git_tools import (
     get_repo,
-    get_git_status, 
+    get_git_status,
+    generate_repo_map,
     create_and_checkout_branch, 
     commit_all_changes, 
     create_merge_request
@@ -137,8 +138,12 @@ class Dispatcher:
             # Phase 1: Isolated Git Setup
             git_context = _prepare_git_environment(prefix="patch")
             
+            console.print("[dim]🧠 indexing codebase topology map...[/dim]")
+            repo_map_context = generate_repo_map(".")
+            
             enriched_prompt = (
                 f"Current Repository Workspace Context:\n{git_context}\n\n"
+                f"Codebase Structure Index (Classes & Functions):\n{repo_map_context}\n\n"
                 f"Target Execution Objective: {goal}"
             )
             
@@ -178,11 +183,17 @@ class Dispatcher:
             # Phase 1: Isolated Git Setup
             git_context = _prepare_git_environment(prefix="feature")
             
+            console.print("[dim]🧠 indexing codebase topology map...[/dim]")
+            repo_map_context = generate_repo_map(".")
+
             console.print("[dim]🧠 computing task topology graph...[/dim]")
             llm, _ = model_selector("planning") 
             structured_planner = llm.with_structured_output(SubTasks)
+            
             plan = structured_planner.invoke(
-                f"Project Goal: {goal}\n\nCurrent Repository Workspace Context:\n{git_context}\n\n"
+                f"Project Goal: {goal}\n\n"
+                f"Current Repository Workspace Context:\n{git_context}\n\n"
+                f"Codebase Structure Index (Classes & Functions):\n{repo_map_context}\n\n"
                 f"Deconstruct this project workflow into a linear sequence of atomic code writing/modification tasks."
             )
             
