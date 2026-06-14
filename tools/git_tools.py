@@ -1,6 +1,45 @@
 import os
+import ast
 from git import Repo, GitCommandError
 from langchain_core.tools import tool
+
+def generate_repo_map(root_dir: str = ".") -> str:
+    """Scans the repository and builds a lightweight structural skeleton of classes and functions."""
+    ignore_dirs = {".git", "__pycache__", "node_modules", ".venv", "dist", "build"}
+    repo_map = []
+
+    for root, dirs, files in os.walk(root_dir):
+        # Filter out ignored directories dynamically
+        dirs[:] = [d for d in dirs if d not in ignore_dirs and not d.endswith(".egg-info")]
+
+        for file in files:
+            if file.endswith(".py"):
+                file_path = os.path.relpath(os.path.join(root, file), root_dir)
+                repo_map.append(f"📄 {file_path}")
+
+                try:
+                    with open(os.path.join(root, file), "r", encoding="utf-8") as f:
+                        source = f.read()
+                    
+                    # Parse the file into an Abstract Syntax Tree node
+                    tree = ast.parse(source, filename=file)
+
+                    # Extract top-level definitions
+                    for node in tree.body:
+                        if isinstance(node, ast.ClassDef):
+                            repo_map.append(f"  class {node.name}:")
+                            # Look inside the class for methods
+                            for sub_node in node.body:
+                                if isinstance(sub_node, ast.FunctionDef):
+                                    repo_map.append(f"    def {sub_node.name}()")
+                                    
+                        elif isinstance(node, ast.FunctionDef):
+                            repo_map.append(f"  def {node.name}()")
+
+                except Exception as e:
+                    repo_map.append(f"  [dim]⚠️ failed to parse structural tokens: {str(e)}[/dim]")
+
+    return "\n".join(repo_map) if repo_map else "No tracking codebase structures detected."
 
 def get_repo() -> Repo:
     try:
