@@ -127,14 +127,20 @@ def _ship_git_changes(goal: str, prefix: str, detailed_summary: str) -> dict:
     
     # Run QA before commit
     qa_passed, qa_logs = _run_qa_gate()
-    if not qa_passed:
+    attempts = 0
+    max_attempts = 2
+    
+    while not qa_passed and attempts < max_attempts:
+        attempts += 1
+        console.print(f"[yellow]── qa › healing attempt {attempts}/{max_attempts}[/yellow]")
         if _self_heal_code(qa_logs, goal):
-            # Try again if self-healing ran
             qa_passed, qa_logs = _run_qa_gate()
-            if not qa_passed:
-                raise Exception("QA Failed and could not self-heal. Blocking commit.")
         else:
-            raise Exception("QA Failed. Blocking commit.")
+            break
+            
+    if not qa_passed:
+        console.print(f"[red]✖ QA FAILED after {max_attempts} attempts. Aborting shipment.[/red]")
+        raise Exception("QA Failed and could not self-heal. Blocking commit.")
 
     console.print(f"\n[dim]── git › packaging changes[/dim]")
     
