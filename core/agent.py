@@ -38,6 +38,9 @@ class Agent:
         
         self.last_response_metadata = response.response_metadata
         self.last_token_usage = extract_token_usage(response)
+        # Inject agent name into the usage stats
+        self.last_token_usage["agent_name"] = self.name
+        
         return response.content
 
 class PlannerAgent(Agent):
@@ -46,7 +49,7 @@ class PlannerAgent(Agent):
         super().__init__(name, "planning", llm)
         self.sub_agents: dict[str, Agent] = {}
         self.agents_used: Set[str] = set()
-        self.total_token_usage: Dict[str, Any] = {"total": 0}
+        self.total_token_usage: Dict[str, Any] = {"total": 0, "breakdown": {}}
 
     def get_or_create_subagent(self, name: str, scope:str) -> Agent:
         if scope not in self.sub_agents:
@@ -62,6 +65,10 @@ class PlannerAgent(Agent):
         result = agent.run(task)
         
         usage = agent.last_token_usage
-        self.total_token_usage["total"] += usage.get("total_tokens", 0)
+        tokens = usage.get("total_tokens", 0)
+        self.total_token_usage["total"] += tokens
+        
+        agent_name = usage.get("agent_name", "unknown")
+        self.total_token_usage["breakdown"][agent_name] = self.total_token_usage["breakdown"].get(agent_name, 0) + tokens
         
         return result

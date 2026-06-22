@@ -105,21 +105,27 @@ def execute_command(command: str) -> str:
 
 # A wrapper to extract usage information from LangChain-style responses
 def extract_token_usage(response) -> dict:
-    metadata = getattr(response, "response_metadata", {})
-    # ChatGoogleGenerativeAI usage is often inside usage_metadata
+    # Check both usage_metadata and response_metadata for usage
     usage = getattr(response, "usage_metadata", {})
-    
-    # Fallback to older response_metadata structure if needed
     if not usage:
-        usage = metadata.get("token_usage", {})
+        usage = getattr(response, "response_metadata", {}).get("usage_metadata", {})
+    
+    # Fallback for even older structures
+    if not usage:
+        usage = getattr(response, "response_metadata", {}).get("token_usage", {})
         
-    # Get model name from response_metadata, often present as model_name
-    model_name = metadata.get("model_name")
+    # Get model name
+    model_name = getattr(response, "response_metadata", {}).get("model_name")
+    
+    # Ensure tokens are integers
+    prompt_tokens = int(usage.get("input_tokens", usage.get("prompt_tokens", 0)))
+    completion_tokens = int(usage.get("output_tokens", usage.get("completion_tokens", 0)))
+    total_tokens = int(usage.get("total_tokens", prompt_tokens + completion_tokens))
     
     return {
-        "prompt_tokens": usage.get("input_tokens", usage.get("prompt_tokens", 0)),
-        "completion_tokens": usage.get("output_tokens", usage.get("completion_tokens", 0)),
-        "total_tokens": usage.get("total_tokens", 0),
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total_tokens,
         "model_name": model_name or "unknown"
     }
 

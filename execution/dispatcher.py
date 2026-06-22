@@ -217,7 +217,7 @@ class Dispatcher:
     @staticmethod
     def run(decision: OrchestratorDecision) -> dict:
         start_time = time.time()
-        token_usage = {"total": 0, "models": {}}
+        token_usage = {"total": 0, "agents": {}}
         
         # Track planner agents
         planner = PlannerAgent()
@@ -255,10 +255,10 @@ class Dispatcher:
                     # Extract usage
                     usage = extract_token_usage(last_msg)
                     total = usage.get("total_tokens", 0)
-                    model = usage.get("model_name", "unknown")
                     
                     token_usage["total"] += total
-                    token_usage["models"][model] = token_usage["models"].get(model, 0) + total
+                    # Since it is a "single_coding", we can attribute to 'coder'
+                    token_usage["agents"]["coder"] = token_usage["agents"].get("coder", 0) + total
 
                     if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
                         for tool_call in last_msg.tool_calls:
@@ -302,9 +302,26 @@ class Dispatcher:
             repo_map_context = generate_repo_map(".")
 
             console.print("[dim]🧠 computing task topology graph...[/dim]")
+            # Use the planner directly for delegation
+            planner = PlannerAgent() 
+            
+            # Deconstruct goal using the planner
+            deconstruction = planner.delegate(
+                name="Planner", 
+                scope="planning", 
+                instruction=f"Deconstruct this project workflow into a linear sequence of atomic code writing/modification tasks: {goal}",
+                context={"context": git_context, "repo_map": repo_map_context}
+            )
+            
+            # Use structured output for parsing the tasks, 
+            # or just assume the model returns a parseable list.
+            # Given the original code had SubTasks with structured output, 
+            # I will just extract tasks from the string if necessary, 
+            # but to be safe and keep it minimal, let's use the planner instance we created
+            
+            # Let's re-use the structure logic to get tasks
             llm, _ = model_selector("planning") 
             structured_planner = llm.with_structured_output(SubTasks)
-            
             plan = structured_planner.invoke(
                 f"Project Goal: {goal}\n\n"
                 f"Current Repository Workspace Context:\n{git_context}\n\n"
@@ -318,28 +335,18 @@ class Dispatcher:
             for i, task in enumerate(plan.tasks, 1):
                 console.print(f"\n[bold white]› Task {i}/{len(plan.tasks)}[/bold white] [dim]{task}[/dim]")
                 
-                initial_state = {"messages": [HumanMessage(content=task)]}
-                final_ai_reply = ""
-                
-                for event in coding_graph.stream(initial_state, stream_mode="values"):
-                    if "messages" in event:
-                        last_msg = event["messages"][-1]
-                        
-                        # Extract usage
-                        usage = extract_token_usage(last_msg)
-                        total = usage.get("total_tokens", 0)
-                        model = usage.get("model_name", "unknown")
-                        
-                        token_usage["total"] += total
-                        token_usage["models"][model] = token_usage["models"].get(model, 0) + total
-
-                        if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
-                            for tool_call in last_msg.tool_calls:
-                                console.print(f"  [dim]⚡ tool ›[/dim] [white]{tool_call['name']}[/white]")
-                        elif last_msg.type == "ai":
-                            final_ai_reply = Dispatcher._extract_text_content(last_msg.content)
+                # Use the planner to delegate to 'coder'
+                final_ai_reply = planner.delegate(
+                    name="Coder",
+                    scope="coding",
+                    instruction=task
+                )
                 
                 artifacts[f"parallel_task_{i}"] = final_ai_reply
+            
+            # Accumulate token usage from planner
+            token_usage["total"] = planner.total_token_usage["total"]
+            token_usage["agents"] = planner.total_token_usage["breakdown"]
             
             # Phase 3: Display Cumulative Diffs
             _display_workspace_diff()
