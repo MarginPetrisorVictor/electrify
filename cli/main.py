@@ -22,6 +22,18 @@ app = typer.Typer(help="Electrify AI Workflow Orchestrator")
 memory = MemoryManager()
 console = Console()
 
+def handle_slash_commands(user_input: str) -> bool:
+    """Handles slash commands. Returns True if execution should stop, False otherwise."""
+    if user_input.startswith('/'):
+        command = user_input.split()[0].lower()
+        if command == '/quit':
+            typer.secho("Goodbye! ⚡", fg=typer.colors.BRIGHT_BLUE)
+            return True
+        else:
+            typer.secho(f"Unknown command: {command}", fg=typer.colors.RED)
+            return False
+    return False
+
 def display_summary_card(telemetry=None):
     """Displays a Claude-style resource summary card."""
     table = Table(box=None, expand=True)
@@ -29,12 +41,15 @@ def display_summary_card(telemetry=None):
     table.add_column("Value", justify="right")
     
     # Defaults or telemetry values
-    tokens = telemetry.get('tokens', 0) if telemetry else 0
-    latency = telemetry.get('latency', 0.0) if telemetry else 0.0
-    model = telemetry.get('model', 'claude-3-5-sonnet') if telemetry else 'claude-3-5-sonnet'
+    if telemetry:
+        token_usage = telemetry.get('token_usage', {})
+        total_tokens = token_usage.get('total', 0)
+        latency = telemetry.get('total_duration_seconds', 0.0)
+    else:
+        total_tokens = 0
+        latency = 0.0
     
-    table.add_row("Model", model)
-    table.add_row("Tokens Consumed", f"{tokens:,}")
+    table.add_row("Tokens Consumed", f"{total_tokens:,}")
     table.add_row("Latency", f"{latency:.2f}s")
     
     console.print(Panel(
@@ -99,7 +114,10 @@ def start():
             console.print("\n[bold bright_blue](electrify) You[/bold bright_blue] [dim](Press Alt+Enter to submit)[/dim]")
             user_input = prompt("❯ ", multiline=True).strip()
             
-            if user_input.lower() in ['exit', '/quit']:
+            if handle_slash_commands(user_input):
+                break
+
+            if user_input.lower() in ['exit']:
                 typer.secho("Goodbye! ⚡", fg=typer.colors.BRIGHT_BLUE)
                 break
             
@@ -119,7 +137,7 @@ def start():
             if decision.action != "chat":
                 artifacts = Dispatcher.run(decision)
                 if "telemetry" in artifacts:
-                    memory.save_to_session(session_id, role="system", content=f"Telemetry: {artifacts['telemetry']}")
+                    memory.save_to_session(session_id, role="system", content=f"Telemetry: {artifacts['telemetry']}", telemetry=artifacts['telemetry'])
                     display_summary_card(artifacts['telemetry'])
             
             memory.save_to_session(session_id, role="assistant", content=decision.message, workflow_results=artifacts)

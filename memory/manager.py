@@ -22,7 +22,8 @@ class MemoryManager:
             "created_at": datetime.utcnow(),
             "updated_at": datetime.utcnow(),
             "history": [],
-            "artifacts": {}
+            "artifacts": {},
+            "telemetry": {"total_tokens": 0, "token_breakdown": {}}
         }
         result = self.sessions.insert_one(session_doc)
         return str(result.inserted_id)
@@ -31,8 +32,8 @@ class MemoryManager:
         """Retrieve a full session document by its ID."""
         return self.sessions.find_one({"_id": ObjectId(session_id)})
 
-    def save_to_session(self, session_id: str, role: str, content: str, workflow_results: dict = None):
-        """Save a new chat turn in the session and optionally update workflow artifacts."""
+    def save_to_session(self, session_id: str, role: str, content: str, workflow_results: dict = None, telemetry: dict = None):
+        """Save a new chat turn in the session and optionally update workflow artifacts and telemetry."""
         update_data = {
             "$push": {
                 "history": {
@@ -49,5 +50,14 @@ class MemoryManager:
         if workflow_results:
             for key, value in workflow_results.items():
                 update_data["$set"][f"artifacts.{key}"] = value
+
+        if telemetry:
+            # Update cumulative token expenditure
+            total = telemetry.get("total_tokens", 0)
+            update_data["$inc"] = {"telemetry.total_tokens": total}
+            # Optionally update breakdown per model
+            model_name = telemetry.get("model_name", "unknown")
+            if model_name != "unknown":
+                update_data["$inc"][f"telemetry.token_breakdown.{model_name}"] = total
                 
         self.sessions.update_one({"_id": ObjectId(session_id)}, update_data)

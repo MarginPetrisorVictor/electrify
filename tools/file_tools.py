@@ -103,4 +103,15 @@ def execute_command(command: str) -> str:
     except Exception as e:
         return f"Error executing command: {str(e)}"
 
+# A wrapper to extract usage information from LangChain-style responses
+def extract_token_usage(response) -> dict:
+    metadata = getattr(response, "response_metadata", {})
+    usage = metadata.get("token_usage", {})
+    return {
+        "prompt_tokens": usage.get("prompt_tokens", 0),
+        "completion_tokens": usage.get("completion_tokens", 0),
+        "total_tokens": usage.get("total_tokens", 0),
+        "model_name": metadata.get("model_name", "unknown")
+    }
+
 LOCAL_DEV_TOOLS = [list_directory, view_file, write_file, execute_command]
