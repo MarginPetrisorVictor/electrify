@@ -40,17 +40,26 @@ def display_summary_card(telemetry=None):
     table.add_column("Metric", style="dim")
     table.add_column("Value", justify="right")
     
-    # Defaults or telemetry values
     if telemetry:
+        # Extract the rich token data
         token_usage = telemetry.get('token_usage', {})
-        total_tokens = token_usage.get('total', 0)
+        prompt_tokens = token_usage.get('prompt_tokens', 0)
+        comp_tokens = token_usage.get('completion_tokens', 0)
+        total_tokens = token_usage.get('total_tokens', 0)
+        
+        # Extract operational telemetry
         latency = telemetry.get('total_duration_seconds', 0.0)
+        agents = telemetry.get('agents_used', 1)
+        
+        # Build the updated UI rows
+        table.add_row("Agents Deployed", f"{agents}")
+        table.add_row("Prompt Tokens", f"{prompt_tokens:,}")
+        table.add_row("Completion Tokens", f"{comp_tokens:,}")
+        table.add_row("Total Tokens", f"{total_tokens:,}", style="bold white")
+        table.add_row("Execution Latency", f"{latency:.2f}s")
     else:
-        total_tokens = 0
-        latency = 0.0
-    
-    table.add_row("Tokens Consumed", f"{total_tokens:,}")
-    table.add_row("Latency", f"{latency:.2f}s")
+        table.add_row("Tokens Consumed", "0")
+        table.add_row("Execution Latency", "0.00s")
     
     console.print(Panel(
         table,
@@ -115,10 +124,6 @@ def start():
             user_input = prompt("❯ ", multiline=True).strip()
             
             if handle_slash_commands(user_input):
-                break
-
-            if user_input.lower() in ['exit']:
-                typer.secho("Goodbye! ⚡", fg=typer.colors.BRIGHT_BLUE)
                 break
             
             if not user_input:

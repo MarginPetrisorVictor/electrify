@@ -153,12 +153,17 @@ def _ship_git_changes(goal: str, prefix: str, detailed_summary: str) -> dict:
     # Manual call to PR logic to handle logic requirements in dispatcher
     token = os.environ.get("GITHUB_TOKEN")
     if not token:
-        raise Exception("GITHUB_TOKEN environment variable is not set.")
+        console.print("[yellow]GITHUB_TOKEN not set, skipping PR creation.[/yellow]")
+        return {"merge_request_deployment": "Skipped (no GITHUB_TOKEN)"}
 
     repo = get_repo()
     active_branch = repo.active_branch.name
     origin = repo.remote(name="origin")
-    origin.push(active_branch)
+    try:
+        origin.push(active_branch)
+    except Exception as e:
+        console.print(f"[red]Failed to push to origin: {e}[/red]")
+        return {"merge_request_deployment": f"Failed: {e}"}
     
     # Parse owner and repo from remote URL
     remote_url = origin.url
@@ -217,7 +222,12 @@ class Dispatcher:
     @staticmethod
     def run(decision: OrchestratorDecision) -> dict:
         start_time = time.time()
-        token_usage = {"total": 0}
+        
+        token_usage = {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0
+        }
         
         # Track planner agents
         planner = PlannerAgent()
@@ -254,7 +264,9 @@ class Dispatcher:
                     
                     # Extract usage
                     usage = extract_token_usage(last_msg)
-                    token_usage["total"] += usage.get("total_tokens", 0)
+                    token_usage["prompt_tokens"] += usage.get("prompt_tokens", 0)
+                    token_usage["completion_tokens"] += usage.get("completion_tokens", 0)
+                    token_usage["total_tokens"] += usage.get("total_tokens", 0)
 
                     if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
                         for tool_call in last_msg.tool_calls:
@@ -323,7 +335,9 @@ class Dispatcher:
                         
                         # Extract usage
                         usage = extract_token_usage(last_msg)
-                        token_usage["total"] += usage.get("total_tokens", 0)
+                        token_usage["prompt_tokens"] += usage.get("prompt_tokens", 0)
+                        token_usage["completion_tokens"] += usage.get("completion_tokens", 0)
+                        token_usage["total_tokens"] += usage.get("total_tokens", 0)
 
                         if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
                             for tool_call in last_msg.tool_calls:
