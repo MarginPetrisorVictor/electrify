@@ -1,4 +1,4 @@
-from typing import Any, Union
+from typing import Any, Union, Dict, Set
 from pydantic import BaseModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -19,6 +19,7 @@ class Agent:
        
         self.llm = llm or selected_llm
         self.prompt = prompt
+        self.last_response_metadata: Dict[str, Any] = {}
 
     def run(self, input_data: Union[str, AgentTask]) -> str:
         # If the input is a task from another agent, format it.
@@ -32,7 +33,8 @@ class Agent:
             SystemMessage(content=self.prompt),
             HumanMessage(content=content),
         ])
-
+        
+        self.last_response_metadata = response.response_metadata
         return response.content
 
 class PlannerAgent(Agent):
@@ -40,10 +42,13 @@ class PlannerAgent(Agent):
     def __init__(self, name: str = "Planner", llm: ChatGoogleGenerativeAI | None = None):
         super().__init__(name, "planning", llm)
         self.sub_agents: dict[str, Agent] = {}
+        self.agents_used: Set[str] = set()
 
     def get_or_create_subagent(self, name: str, scope:str) -> Agent:
         if scope not in self.sub_agents:
             self.sub_agents[scope] = Agent(name=name, scope=scope)
+        
+        self.agents_used.add(scope)
         return self.sub_agents[scope]
 
     def delegate(self, name: str, scope: str, instruction: str, context: dict = None) -> str:

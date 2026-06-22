@@ -6,11 +6,12 @@ from rich.console import Console
 from rich.markdown import Markdown
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Set
 
 from core.orchestrator import OrchestratorDecision
 from workflows.coding import coding_graph
 from core.llm import model_selector
+from core.agent import PlannerAgent
 from tools.git_tools import (
     get_repo,
     get_git_status,
@@ -236,6 +237,9 @@ class Dispatcher:
         start_time = time.time()
         total_tokens = {"prompt": 0, "completion": 0, "total": 0}
         
+        # Track planner agents
+        planner = PlannerAgent()
+        
         action = decision.action
         goal = decision.parameters.get("goal", "")
 
@@ -298,7 +302,8 @@ class Dispatcher:
                 **git_results,
                 "telemetry": {
                     "total_duration_seconds": round(duration, 2),
-                    "token_usage": total_tokens
+                    "token_usage": total_tokens,
+                    "agents_used": len(planner.agents_used)
                 }
             }
 
@@ -363,7 +368,8 @@ class Dispatcher:
                 **git_results,
                 "telemetry": {
                     "total_duration_seconds": round(duration, 2),
-                    "token_usage": total_tokens
+                    "token_usage": total_tokens,
+                    "agents_used": len(planner.agents_used)
                 }
             }
 
