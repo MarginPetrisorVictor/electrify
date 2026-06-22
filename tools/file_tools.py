@@ -106,12 +106,21 @@ def execute_command(command: str) -> str:
 # A wrapper to extract usage information from LangChain-style responses
 def extract_token_usage(response) -> dict:
     metadata = getattr(response, "response_metadata", {})
-    usage = metadata.get("token_usage", {})
+    # ChatGoogleGenerativeAI usage is often inside usage_metadata
+    usage = getattr(response, "usage_metadata", {})
+    
+    # Fallback to older response_metadata structure if needed
+    if not usage:
+        usage = metadata.get("token_usage", {})
+        
+    # Get model name from response_metadata, often present as model_name
+    model_name = metadata.get("model_name")
+    
     return {
-        "prompt_tokens": usage.get("prompt_tokens", 0),
-        "completion_tokens": usage.get("completion_tokens", 0),
+        "prompt_tokens": usage.get("input_tokens", usage.get("prompt_tokens", 0)),
+        "completion_tokens": usage.get("output_tokens", usage.get("completion_tokens", 0)),
         "total_tokens": usage.get("total_tokens", 0),
-        "model_name": metadata.get("model_name", "unknown")
+        "model_name": model_name or "unknown"
     }
 
 LOCAL_DEV_TOOLS = [list_directory, view_file, write_file, execute_command]

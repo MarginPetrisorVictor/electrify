@@ -217,7 +217,7 @@ class Dispatcher:
     @staticmethod
     def run(decision: OrchestratorDecision) -> dict:
         start_time = time.time()
-        token_usage = {"total": 0}
+        token_usage = {"total": 0, "models": {}}
         
         # Track planner agents
         planner = PlannerAgent()
@@ -254,7 +254,11 @@ class Dispatcher:
                     
                     # Extract usage
                     usage = extract_token_usage(last_msg)
-                    token_usage["total"] += usage.get("total_tokens", 0)
+                    total = usage.get("total_tokens", 0)
+                    model = usage.get("model_name", "unknown")
+                    
+                    token_usage["total"] += total
+                    token_usage["models"][model] = token_usage["models"].get(model, 0) + total
 
                     if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
                         for tool_call in last_msg.tool_calls:
@@ -323,7 +327,11 @@ class Dispatcher:
                         
                         # Extract usage
                         usage = extract_token_usage(last_msg)
-                        token_usage["total"] += usage.get("total_tokens", 0)
+                        total = usage.get("total_tokens", 0)
+                        model = usage.get("model_name", "unknown")
+                        
+                        token_usage["total"] += total
+                        token_usage["models"][model] = token_usage["models"].get(model, 0) + total
 
                         if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
                             for tool_call in last_msg.tool_calls:
