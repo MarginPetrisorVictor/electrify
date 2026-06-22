@@ -20,31 +20,13 @@ from tools.git_tools import (
     commit_all_changes, 
     create_merge_request
 )
-from tools.file_tools import execute_command
+from tools.file_tools import execute_command, extract_token_usage
 
 # Force a clean layout without unnecessary padding, default highlighting, or loud box borders
 console = Console(highlight=False)
 
 class SubTasks(BaseModel):
     tasks: List[str] = Field(description="A sequential pipeline list of 2 to 4 independent target execution actions.")
-
-
-# ==================================================================
-# METRICS & TELEMETRY HELPERS
-# ==================================================================
-
-def extract_llm_metrics(response_metadata: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Extracts token usage and model information from LangChain-style 
-    response_metadata objects.
-    """
-    token_usage = response_metadata.get("token_usage", {})
-    return {
-        "prompt_tokens": token_usage.get("prompt_tokens", 0),
-        "completion_tokens": token_usage.get("completion_tokens", 0),
-        "total_tokens": token_usage.get("total_tokens", 0),
-        "model_name": response_metadata.get("model_name", "unknown")
-    }
 
 # ==================================================================
 # REUSABLE GIT LIFECYCLE & UI HELPERS
@@ -235,7 +217,7 @@ class Dispatcher:
     @staticmethod
     def run(decision: OrchestratorDecision) -> dict:
         start_time = time.time()
-        total_tokens = {"prompt": 0, "completion": 0, "total": 0}
+        token_usage = {"total": 0}
         
         # Track planner agents
         planner = PlannerAgent()
@@ -269,12 +251,10 @@ class Dispatcher:
             for event in coding_graph.stream(initial_state, stream_mode="values"):
                 if "messages" in event:
                     last_msg = event["messages"][-1]
-                    # Attempt to extract usage if present
-                    if hasattr(last_msg, "response_metadata") and last_msg.response_metadata:
-                        metrics = extract_llm_metrics(last_msg.response_metadata)
-                        total_tokens["prompt"] += metrics["prompt_tokens"]
-                        total_tokens["completion"] += metrics["completion_tokens"]
-                        total_tokens["total"] += metrics["total_tokens"]
+                    
+                    # Extract usage
+                    usage = extract_token_usage(last_msg)
+                    token_usage["total"] += usage.get("total_tokens", 0)
 
                     if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
                         for tool_call in last_msg.tool_calls:
@@ -302,7 +282,7 @@ class Dispatcher:
                 **git_results,
                 "telemetry": {
                     "total_duration_seconds": round(duration, 2),
-                    "token_usage": total_tokens,
+                    "token_usage": token_usage,
                     "agents_used": len(planner.agents_used)
                 }
             }
@@ -340,12 +320,10 @@ class Dispatcher:
                 for event in coding_graph.stream(initial_state, stream_mode="values"):
                     if "messages" in event:
                         last_msg = event["messages"][-1]
+                        
                         # Extract usage
-                        if hasattr(last_msg, "response_metadata") and last_msg.response_metadata:
-                            metrics = extract_llm_metrics(last_msg.response_metadata)
-                            total_tokens["prompt"] += metrics["prompt_tokens"]
-                            total_tokens["completion"] += metrics["completion_tokens"]
-                            total_tokens["total"] += metrics["total_tokens"]
+                        usage = extract_token_usage(last_msg)
+                        token_usage["total"] += usage.get("total_tokens", 0)
 
                         if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:
                             for tool_call in last_msg.tool_calls:
@@ -368,7 +346,7 @@ class Dispatcher:
                 **git_results,
                 "telemetry": {
                     "total_duration_seconds": round(duration, 2),
-                    "token_usage": total_tokens,
+                    "token_usage": token_usage,
                     "agents_used": len(planner.agents_used)
                 }
             }

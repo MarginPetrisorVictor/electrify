@@ -29,12 +29,15 @@ def display_summary_card(telemetry=None):
     table.add_column("Value", justify="right")
     
     # Defaults or telemetry values
-    tokens = telemetry.get('tokens', 0) if telemetry else 0
-    latency = telemetry.get('latency', 0.0) if telemetry else 0.0
-    model = telemetry.get('model', 'claude-3-5-sonnet') if telemetry else 'claude-3-5-sonnet'
+    if telemetry:
+        token_usage = telemetry.get('token_usage', {})
+        total_tokens = token_usage.get('total', 0)
+        latency = telemetry.get('total_duration_seconds', 0.0)
+    else:
+        total_tokens = 0
+        latency = 0.0
     
-    table.add_row("Model", model)
-    table.add_row("Tokens Consumed", f"{tokens:,}")
+    table.add_row("Tokens Consumed", f"{total_tokens:,}")
     table.add_row("Latency", f"{latency:.2f}s")
     
     console.print(Panel(
@@ -119,7 +122,7 @@ def start():
             if decision.action != "chat":
                 artifacts = Dispatcher.run(decision)
                 if "telemetry" in artifacts:
-                    memory.save_to_session(session_id, role="system", content=f"Telemetry: {artifacts['telemetry']}")
+                    memory.save_to_session(session_id, role="system", content=f"Telemetry: {artifacts['telemetry']}", telemetry=artifacts['telemetry'])
                     display_summary_card(artifacts['telemetry'])
             
             memory.save_to_session(session_id, role="assistant", content=decision.message, workflow_results=artifacts)
